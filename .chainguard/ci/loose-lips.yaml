@@ -1,0 +1,21 @@
+# Loose Lips: catches credentials of every common type, and secrets that leak into
+# logs, in the lines a pull request adds. Shows up on PRs as `presubmit / loose-lips / scan`.
+# Needs no network access. Scanner: .chainguard/loose-lips/scan.py (Python standard library only).
+# To start in report-only mode, add `advisory: true` to the check.
+version: 1
+environment:
+  packages: [bash, git, python-3.13]
+
+checks:
+  scan:
+    description: >-
+      Finds API keys, tokens, private keys, passwords and connection strings added by this
+      pull request, plus secrets written to logs (print/logger/console calls, set -x, echo $TOKEN,
+      verbose curl), and points to the file and line with a fix.
+    shell: bash
+    script: |
+      set -o pipefail
+      PY=$(command -v python3 || command -v python3.13)
+      git config --global --add safe.directory "$PWD" 2>/dev/null || true
+      "$PY" .chainguard/loose-lips/scan.py
+    timeout: 5m
