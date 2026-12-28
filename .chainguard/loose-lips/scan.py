@@ -208,9 +208,11 @@ def log_leak(line: str, path: str, tainted=None):
 
 TAINT_SRC = re.compile(
     r"(?:^|[\s;,(])(?:const|let|var|final|val|my|local)?\s*\$?([A-Za-z_]\w*)\s*(?::\s*\w+\s*)?(?::=|=)(?!=)\s*"
-    r"(?P<rhs>.*(?:environ|getenv|process\.env|System\.getenv|ENV\[|secrets?\.|[Vv]ault|ssm|SecretsManager|keyring|get_secret|getSecret).*)$")
+    r"(?P<rhs>.*(?:environ|(?i:getenv)|process\.env|System\.getenv|ENV\[|secrets?\.|[Vv]ault|ssm|SecretsManager|keyring|get_secret|getSecret).*)$")
 SENSITIVE_SRC = re.compile(r"(?i)(key|token|secret|pass|pwd|cred|auth|dsn|cookie|session|private)")
 WORD = re.compile(r"[A-Za-z_]\w*")
+# A PEM block assigned or passed inline, e.g. KEY = """-----BEGIN ... or key: "-----BEGIN ...
+PEM_ASSIGN = re.compile(r"(?:=|:|\(|,)\s*[rRbBuUfF]{0,2}(?:'''|\"\"\"|['\"`])-----BEGIN")
 
 
 def tainted_names(path: str):
@@ -339,12 +341,13 @@ def scan_line(path: str, ln: int, text: str, tainted=None):
     seen_spans = []
     for rule in CREDENTIAL_RULES + RISKY_RULES:
         for m in rule.pattern.finditer(text):
-            if any(a <= m.start() < b for a, b in seen_spans):
+            if any(a < m.end() and m.start() < b for a, b in seen_spans):
                 continue
             if rule.id in ONLY_IN and not ONLY_IN[rule.id](path):
                 continue
-            if rule.id == "private-key" and not (text.lstrip(" '\"`+").startswith("-----BEGIN") and
-                                                 re.search(r"BEGIN[^-]*-----\s*(?:\\n|$|['\"`])", text)):
+            if rule.id == "private-key" and not (
+                    (text.lstrip(" '\"`+").startswith("-----BEGIN") or PEM_ASSIGN.search(text)) and
+                    re.search(r"BEGIN[^-]*-----\s*(?:\\n|$|['\"`])", text)):
                 continue
             value = m.group(rule.group) if rule.group else m.group(0)
             if rule.group:

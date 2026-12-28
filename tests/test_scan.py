@@ -134,5 +134,29 @@ class EndToEnd(unittest.TestCase):
             self.assertIn("skipped", p.stdout)
 
 
+class RegressionTests(unittest.TestCase):
+    """Bugs found by the planted-leak test (2026-12-28)."""
+
+    def test_go_getenv_is_tainted(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".go", delete=False) as fh:
+            fh.write('stripeKey := os.Getenv("STRIPE_SECRET_KEY")\n')
+        try:
+            self.assertIn("stripeKey", scan.tainted_names(fh.name))
+        finally:
+            os.unlink(fh.name)
+
+    def test_inline_pem_assignment(self):
+        self.assertIn("private-key", rules("a.py", 'SIGNING_KEY = """' + PEM))
+        self.assertIn("private-key", rules("a.js", "const k = `" + PEM))
+
+    def test_pem_mentioned_in_prose_is_ignored(self):
+        self.assertNotIn("private-key", rules("a.py", "# look for " + PEM + " in files"))
+
+    def test_no_duplicate_overlapping_findings(self):
+        found = rules("a.py", f'OPENAI_KEY = "{FAKE_OPENAI}"')
+        self.assertIn("openai-key", found)
+        self.assertNotIn("generic-secret-assignment", found)
+
+
 if __name__ == "__main__":
     unittest.main()
